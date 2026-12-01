@@ -1,0 +1,28 @@
+{
+ "title": "코스피 {r:+1.21%}",
+ "hook": "꼬리 지우고 갈까",
+ "photo": "cover.png",
+ "today": {"open": 5275.4, "high": 5393.06, "low": 5220.55, "close": 5284.58},
+ "prev_close": 5221.17,
+ "h_today": ["5,393 찍고 {b:윗꼬리}", "코스피 {r:+1.21%}"],
+ "h_review": ["1차 저항 5,343 {r:맞고 꺾임}", "종가는 그 아래 5,284"],
+ "h_pos": ["5일·20일선 {r:모두 위}", "1차 지지 5,221 바로 위"],
+ "pos_char": "bd13_레이더",
+ "support": [5221, 5104],
+ "resist": [5393, 5472],
+ "h_ind": ["+DI가 -DI {r:위로}", "SAR도 {r:상승 전환}"],
+ "ind": [
+  ["SAR 4,587", "상승 전환", "red"],
+  ["DMI +DI", "-DI 위로 올라섬", "red"],
+  ["MACD -210", "시그널 위 유지", "red"],
+  ["RSI 50.0", "딱 50선", "grey"]
+ ],
+ "toc": ["5,343 천장 적중", "1차 지지 바로 위", "SAR 상승 전환", "내일 지지·저항 두 줄"],
+ "outro": ["꼬리 길어도 빨간 하루", "내일도 차분하게 가요"],
+ "outro_char": "bd10_차분관망",
+ "music": "../../assets/music/chart/kospi3.mp3",
+ "prev_day": "어제",
+ "next": "내일",
+ "review_img": "review.png",
+ "tomorrow_img": "tomorrow.png"
+}
