@@ -30,5 +30,8 @@
  "2026-12-02-hynix": "kospi_up/up04_pepe_tophat",
  "2026-12-03-kospi": "kospi_up/up12_loopy_up",
  "2026-12-03-samsung": "samsung/jy10",
- "2026-12-03-hynix": "hynix/hx01"
+ "2026-12-03-hynix": "hynix/hx01",
+ "2026-12-04-kospi": "kospi/dn30_diving",
+ "2026-12-04-samsung": "samsung/jy05",
+ "2026-12-04-hynix": "kospi/dn12_loopy_cry"
 }
