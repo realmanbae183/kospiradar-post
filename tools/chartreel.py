@@ -20,7 +20,7 @@ from chartset import F, spans, write, fitf, num, INK, RED, BLUE, M  # noqa: E402
 
 RW, RH, FPS = 1080, 1920, 30
 ORDER = ["kospi", "samsung", "hynix"]
-COVER_T, SEG_T, SLIDE_T, END_T = 2.2, 6.4, 0.35, 2.0
+COVER_T, SEG_T, SLIDE_T, END_T = 2.2, 7.0, 0.35, 2.0
 
 
 def ease(t):
@@ -55,6 +55,53 @@ def level_why(date, key, price):
     return ""
 
 
+def _rows(mask, x0, x1, thr=30):
+    """가로 점선이 있는 줄(y)들을 묶어서 가운데 값만."""
+    import numpy as np
+    s = mask[:, x0:x1].sum(1)
+    ys = [y for y in range(len(s)) if s[y] > thr]
+    out = []
+    for y in ys:
+        if out and y - out[-1][-1] <= 3:
+            out[-1].append(y)
+        else:
+            out.append([y])
+    return [sum(g) / len(g) for g in out]
+
+
+def read_chart(path, sp):
+    """키움식 내일 예상 그림에서 선 위치를 찾아 가격↔y 를 맞춘다. 못 찾으면 None."""
+    import numpy as np
+    im = Image.open(path).convert("RGB")
+    a = np.asarray(im).astype(int)
+    H, W, _ = a.shape
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    red = (r > 180) & (g < 90) & (b < 90)
+    blue = (b > 180) & (r < 90) & (g < 140)
+    reds = _rows(red, int(W * .44), int(W * .63))
+    blues = _rows(blue, int(W * .44), int(W * .63))
+    reds = [y for y in reds if y > H * .03]
+    if len(reds) < 2 or len(blues) < 2:
+        return None
+    r2, r1 = reds[0], reds[1]
+    b1, b2 = blues[0], blues[-1]
+    s1, s2 = sp["support"]
+    q1, q2 = sp["resist"]
+    k = (b1 - r1) / (q1 - s1)                       # 가격 1원당 y
+    y_of = lambda p: r1 + (q1 - p) * k
+    # 마지막 캔들(오늘) 위치: 미래 구간 왼쪽에서 색 픽셀이 세로로 많은 가장 오른쪽 열
+    cand = red | blue
+    xs = [x for x in range(int(W * .2), int(W * .5)) if cand[int(r2):int(b2), x].sum() > 15]
+    xlast = max(xs) - 2 if xs else int(W * .42)
+    return dict(im=im, W=W, H=H, y_of=y_of, xlast=xlast, top=min(r2, y_of(q2)), bot=max(b2, y_of(s2)))
+
+
+SUPPORT_TALK = ["밀리면 {n}에서 한 번 받쳐줄 자리", "빠져도 {n} 근처에선 버텨줄 만한 곳", "{n} 깨지면 그땐 조심",
+                "아래로는 {n}이 첫 번째 바닥"]
+RESIST_TALK = ["{n} 넘어야 다시 위가 열림", "올라가도 {n}에서 한 번 막힐 자리", "{n} 뚫으면 분위기 바뀜",
+               "위로는 {n}이 첫 번째 벽"]
+
+
 class Seg:
     def __init__(self, d, key, date):
         self.sp = json.load(open(os.path.join(d, "spec.json"), encoding="utf-8"))
@@ -63,52 +110,131 @@ class Seg:
         self.name, self.col, self.sign, self.val = title_parts(self.sp["title"])
         self.why = [self.sp.get("support_why") or level_why(date, key, self.sp["support"][0]),
                     self.sp.get("resist_why") or level_why(date, key, self.sp["resist"][0])]
-        im = Image.open(os.path.join(d, self.sp.get("tomorrow_img", "tomorrow.png"))).convert("RGB")
-        im = im.crop((0, int(im.height * 0.06), im.width, im.height))      # 맨 위 여백만 조금
-        bw = RW - 2 * 70
-        r = bw / im.width
-        im = im.resize((bw, round(im.height * r)), Image.LANCZOS)
-        if im.height > 940:
-            r = 940 / im.height
-            im = im.resize((round(im.width * r), 940), Image.LANCZOS)
-        self.chart = im
+        self.close = self.sp["today"]["close"]
+        self.cv = read_chart(os.path.join(d, self.sp.get("tomorrow_img", "tomorrow.png")), self.sp)
+        h = sum(map(ord, date + key))
+        self.talk = [SUPPORT_TALK[h % len(SUPPORT_TALK)], RESIST_TALK[(h // 3) % len(RESIST_TALK)]]
+        self._cache = {}
+
+    # ── 차트 판: 그림을 크게 펴고, 지금 가격 점 + 지지·저항 선을 굵게 다시 긋는다 ──
+    def board(self, w, h):
+        if (w, h) in self._cache:
+            return self._cache[(w, h)]
+        cv = self.cv
+        y0 = max(0, cv["top"] - 50)
+        y1 = min(cv["H"], cv["bot"] + 50)
+        x0, x1 = int(cv["W"] * 0.18), int(cv["W"] * 0.865)     # 오래된 캔들·오른쪽 눈금은 잘라냄
+        im = cv["im"].crop((x0, int(y0), x1, int(y1))).resize((w, h), Image.LANCZOS)
+        sx, sy = w / (x1 - x0), h / (y1 - y0)
+        tx = lambda x: (x - x0) * sx
+        ty = lambda p: (cv["y_of"](p) - y0) * sy
+        dd = ImageDraw.Draw(im)                                   # 원래 그림의 작은 '상방 1차 …' 이름표를 지운다
+        xl = tx(cv["W"] * 0.625)
+        for val in list(self.sp["support"]) + list(self.sp["resist"]):
+            y = ty(val)
+            dd.rectangle((xl, y - 15 * sy, w, y + 15 * sy), fill="white")
+            dd.line((xl, y, w, y), fill="#BBBBBB", width=2)
+        res = dict(im=im, ty=ty, xnow=tx(cv["xlast"]), xfut=tx(cv["xlast"] + 12))
+        self._cache[(w, h)] = res
+        return res
+
+    def draw_board(self, w, h, t=99.0, scale=1.0):
+        """t 초 시점의 차트 판(RGBA). 0.0 그림 / 1.1 지금 점 / 1.7 지지선 / 2.7 저항선."""
+        sp, bd = self.sp, self.board(w, h)
+        c = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+        p = prog(t, 0.0, 1.0)
+        if p <= 0:
+            return c
+        c.paste(bd["im"].crop((0, 0, max(1, int(w * p)), h)), (0, 0))
+        d = ImageDraw.Draw(c)
+        ty, xn = bd["ty"], bd["xnow"]
+        fp = F("Black", int(44 * scale))
+        fs = F("Bold", int(28 * scale))
+
+        def pill(x, y, txt, bg, fg="white", f=fp, right=True):
+            tw_ = d.textlength(txt, font=f)
+            pad = int(18 * scale)
+            hh = f.size + int(20 * scale)
+            x0_ = x - tw_ - 2 * pad if right else x
+            d.rounded_rectangle((x0_, y - hh / 2, x0_ + tw_ + 2 * pad, y + hh / 2), radius=hh / 2, fill=bg)
+            d.text((x0_ + pad, y - f.size / 2 - int(6 * scale)), txt, font=f, fill=fg)
+
+        # 2차 선 이름표(흐리게) — 원래 그림의 작은 글씨를 덮는다
+        if p >= 1:
+            for val, colr in ((sp["resist"][1], "#F3B1B2"), (sp["support"][1], "#AFC6F7")):
+                y = ty(val)
+                if 0 < y < h:
+                    pill(w - 8, y, f"2차 {num(val)}", colr, f=fs)
+        # 선 두 개: 왼쪽부터 그어짐
+        for k, (val, colr, st, lab) in enumerate(((sp["support"][0], RED, 1.7, "지지"), (sp["resist"][0], BLUE, 2.7, "저항"))):
+            q = prog(t, st, 0.7)
+            if q <= 0:
+                continue
+            y = ty(val)
+            d.line((0, y, w * q, y), fill=colr, width=max(4, int(7 * scale)))
+            if q > 0.9:
+                pill(w - 8, y, f"{lab} {num(val)}", colr)
+                # 지금 점에서 선까지 화살표 + 몇 % 거리
+                ya = ty(self.close)
+                gap = (val - self.close) / self.close * 100
+                ax = xn + int(70 * scale)
+                d.line((ax, ya, ax, y), fill=colr, width=max(3, int(4 * scale)))
+                s_ = 1 if y > ya else -1
+                hd = int(16 * scale)
+                d.polygon([(ax - hd, y - s_ * hd * 1.4), (ax + hd, y - s_ * hd * 1.4), (ax, y)], fill=colr)
+                txt = f"{abs(gap):.1f}% {'아래' if gap < 0 else '위'}"
+                ft = F("Black", int(34 * scale))
+                d.text((ax + int(16 * scale), (ya + y) / 2 - ft.size / 2 - 6), txt, font=ft, fill=colr)
+        # 지금 가격 점 (톡 튀어나옴)
+        q = prog(t, 1.1, 0.4)
+        if q > 0:
+            y = ty(self.close)
+            rr = int(16 * scale * (0.6 + 0.4 * q))
+            d.ellipse((xn - rr - 6, y - rr - 6, xn + rr + 6, y + rr + 6), fill="white")
+            d.ellipse((xn - rr, y - rr, xn + rr, y + rr), fill=INK)
+            pill(xn - int(26 * scale), y, f"지금 {num(self.close)}", INK)
+        d.rounded_rectangle((0, 0, w - 1, h - 1), radius=int(24 * scale), outline="#E6E6E6", width=3)
+        return c
+
+    def talk_lines(self):
+        sp = self.sp
+        return [(self.talk[0].format(n=num(sp["support"][0])), RED, self.why[0]),
+                (self.talk[1].format(n=num(sp["resist"][0])), BLUE, self.why[1])]
 
     def frame(self, t):
         sp = self.sp
         c = Image.new("RGB", (RW, RH), "white")
         d = ImageDraw.Draw(c)
-        # 1. 종목 이름 (밀려 들어옴, 등락률은 넣지 않음)
-        p = prog(t, 0.0, 0.6)
-        d.text((M - (1 - p) * 300, 150), self.name, font=F("Black", 150), fill=INK)
-        # 2. 한 줄 질문
-        p2 = prog(t, 0.45, 0.5)
+        p = prog(t, 0.0, 0.5)
+        d.text((M - (1 - p) * 300, 130), self.name, font=F("Black", 150), fill=INK)
+        p2 = prog(t, 0.35, 0.45)
         if p2 > 0:
             hk = Image.new("RGBA", (RW, 120), (255, 255, 255, 0))
-            hd = ImageDraw.Draw(hk)
-            write(hd, M, 0, sp["hook"], F("Black", 84))
-            a = hk.getchannel("A").point(lambda q: int(q * p2))
-            hk.putalpha(a)
-            c.paste(hk, (0, int(350 + (1 - p2) * 40)), hk)
-        # 3. 내일 차트가 왼쪽부터 그려짐
-        p3 = prog(t, 0.8, 1.6)
-        cx, cy = (RW - self.chart.width) // 2, 500
-        if p3 > 0:
-            w = max(1, int(self.chart.width * p3))
-            c.paste(self.chart.crop((0, 0, w, self.chart.height)), (cx, cy))
-            d.rounded_rectangle((cx - 2, cy - 2, cx + self.chart.width + 2, cy + self.chart.height + 2), radius=24,
-                                outline="#E6E6E6", width=3)
-        # 4. 지지·저항 + 무슨 선인지 한 줄 (아래에서 올라옴)
-        base = cy + self.chart.height + 60
-        fL, fW = F("Black", 96), F("Bold", 40)
-        for k, (lab, colr, val, st) in enumerate([("지지", RED, sp["support"][0], 2.5), ("저항", BLUE, sp["resist"][0], 2.8)]):
-            q = prog(t, st, 0.55)
+            write(ImageDraw.Draw(hk), M, 0, sp["hook"], F("Black", 80))
+            hk.putalpha(hk.getchannel("A").point(lambda q: int(q * p2)))
+            c.paste(hk, (0, int(320 + (1 - p2) * 40)), hk)
+        if self.cv:
+            bw_, bh_ = RW - 80, 1060
+            b = self.draw_board(bw_, bh_, t - 0.6, 1.0)
+            c.paste(b, (40, 450), b)
+            base = 450 + bh_ + 40
+        else:
+            base = 1500
+        for k, (line, colr, why) in enumerate(self.talk_lines()):
+            q = prog(t, 4.1 + k * 0.35, 0.45)
             if q <= 0:
                 continue
-            lay = Image.new("RGBA", (RW, 170), (255, 255, 255, 0))
+            lay = Image.new("RGBA", (RW, 190), (255, 255, 255, 0))
             ld = ImageDraw.Draw(lay)
-            levels_line(ld, lab, colr, num(val), self.why[k], fL, fW, RW)
+            f1 = F("Black", 58)
+            while ld.textlength(line, font=f1) > RW - 2 * M:
+                f1 = F("Black", f1.size - 2)
+            ld.rounded_rectangle((M - 30, 14, M - 18, 14 + f1.size), radius=6, fill=colr)
+            ld.text((M, 0), line, font=f1, fill=INK)
+            if why:
+                ld.text((M, f1.size + 16), why, font=F("Bold", 36), fill="#8A8A8A")
             lay.putalpha(lay.getchannel("A").point(lambda v_: int(v_ * q)))
-            c.paste(lay, (0, int(base + k * 175 + (1 - q) * 60)), lay)
+            c.paste(lay, (0, int(base + k * 150 + (1 - q) * 40)), lay)
         return c
 
 
@@ -193,21 +319,24 @@ def card_cover(seg_dir, segs):
 
 
 def card_seg(s):
-    """종목 한 장: 이름 / 질문 한 줄 / 내일 차트 / 지지·저항 + 무슨 선인지."""
+    """종목 한 장: 이름 / 질문 한 줄 / 지금 점·지지·저항을 그은 내일 차트 / 말로 풀어 쓴 두 줄."""
     sp = s.sp
     c = Image.new("RGB", (CW, CH), "white"); d = ImageDraw.Draw(c)
-    d.text((M, 60), s.name, font=F("Black", 104), fill=INK)
-    write(d, M, 195, sp["hook"], F("Black", 58))
-    ch = s.chart.copy()
-    ch.thumbnail((CW - 2 * M, 690), Image.LANCZOS)
-    cx, cy = (CW - ch.width) // 2, 290
-    c.paste(ch, (cx, cy))
-    d.rounded_rectangle((cx - 2, cy - 2, cx + ch.width + 2, cy + ch.height + 2), radius=22, outline="#E6E6E6", width=3)
-    y = cy + ch.height + 30
-    for k, (lab, colr, val) in enumerate([("지지", RED, sp["support"][0]), ("저항", BLUE, sp["resist"][0])]):
-        lay = Image.new("RGB", (CW, 150), "white")
-        levels_line(ImageDraw.Draw(lay), lab, colr, num(val), s.why[k], F("Black", 76), F("Bold", 34), CW)
-        c.paste(lay, (0, y + k * 150))
+    d.text((M, 50), s.name, font=F("Black", 100), fill=INK)
+    write(d, M, 180, sp["hook"], F("Black", 56))
+    bh = 760
+    b = s.draw_board(CW - 80, bh, 99.0, 0.8)
+    c.paste(b, (40, 275), b)
+    y = 275 + bh + 28
+    for k, (line, colr, why) in enumerate(s.talk_lines()):
+        f1 = F("Black", 46)
+        while d.textlength(line, font=f1) > CW - 2 * M:
+            f1 = F("Black", f1.size - 2)
+        d.rounded_rectangle((M - 26, y + 10, M - 16, y + 10 + f1.size), radius=5, fill=colr)
+        d.text((M, y), line, font=f1, fill=INK)
+        if why:
+            d.text((M, y + f1.size + 12), why, font=F("Bold", 30), fill="#8A8A8A")
+        y += 125
     return c
 
 
@@ -270,7 +399,7 @@ def main():
                 nx = segs[k + 1].frame(0) if k + 1 < len(segs) else end_frame(logo, 0)
                 comp = Image.new("RGB", (RW, RH))
                 comp.paste(fr, (int(-RW * q), 0)); comp.paste(nx, (int(RW * (1 - q)), 0)); fr = comp
-            if abs(lt - 4.5) < 0.5 / FPS:
+            if abs(lt - 6.0) < 0.5 / FPS:
                 checks[f"seg{k}"] = fr
         else:
             fr = end_frame(logo, t - COVER_T - SEG_T * len(segs))
