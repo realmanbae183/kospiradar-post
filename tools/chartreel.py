@@ -155,7 +155,7 @@ class Seg:
             tw_ = d.textlength(txt, font=f)
             pad = int(18 * scale)
             hh = f.size + int(20 * scale)
-            x0_ = x - tw_ - 2 * pad if right else x
+            x0_ = max(int(8 * scale), x - tw_ - 2 * pad) if right else x
             d.rounded_rectangle((x0_, y - hh / 2, x0_ + tw_ + 2 * pad, y + hh / 2), radius=hh / 2, fill=bg)
             d.text((x0_ + pad, y - f.size / 2 - int(6 * scale)), txt, font=f, fill=fg)
 
