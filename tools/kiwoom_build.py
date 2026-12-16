@@ -571,10 +571,9 @@ def cmd_build(work: str, slots_path: str, kp: str, what: str = "all") -> None:
             n = s["no"]
             rv = s.get("review")
             if rv and sl.get("review_open"):
-                lines = [m["text"] for m in rv["marks"]] or rv["breaks"]
                 check_nums(sl["review_open"], allowed, f"{s['name']} 점검 review_open", probs)
-                # 11/20 지훈 님: '~했다면 몇 % 먹었을 것' 상상 매매 줄은 빼기로 함
-                txt = body(sl["review_open"], "\n".join(lines), END_REVIEW)
+                # 12/16 지훈 님: 점검 글은 두세 줄만. 시각 줄·면책 문구 없이 review_open 만 보낸다
+                txt = body(sl["review_open"])
                 name = f"1{n}a-{s['key']}-review"
                 write_md(os.path.join(kdir, name + ".md"), f"{rv['day']} {s['name']} 어제 예상 점검", txt)
                 if rv.get("image") and os.path.exists(os.path.join(work, rv["image"])):
@@ -592,7 +591,12 @@ def cmd_build(work: str, slots_path: str, kp: str, what: str = "all") -> None:
                     if ln in ("횡보 시나리오", "하락 시나리오"):
                         sc.append("")
                     sc.append(ln)
-                txt = body("\n".join(sc) + "\n\n\n" + sl["fc_greet"].strip("\n"), "\n".join(END_FORMAL))
+                # 12/16 지훈 님: 맨 위에 오늘의 분석(오늘 왜 이렇게 움직였는지 + 내일 난이도 한 줄)을 먼저.
+                # 뉴스에서 확인한 이유·숫자가 들어갈 수 있어 숫자 검사는 하지 않는다(작업 지시에서 확인)
+                top = (sl.get("fc_today") or "").strip("\n")
+                if not top:
+                    probs.append(f"{s['name']} 내일 예상 맨 위 오늘 분석 칸(fc_today)이 비어 있음")
+                txt = body(top, "\n".join(sc) + "\n\n\n" + sl["fc_greet"].strip("\n"), "\n".join(END_FORMAL))
                 name = f"1{n}b-{s['key']}"
                 write_md(os.path.join(kdir, name + ".md"), f"{s['next']} {s['name']} 내일 예상", txt)
                 chart = os.path.join(work, s["file"] + ".png")
