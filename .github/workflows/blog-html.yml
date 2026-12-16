@@ -4,10 +4,8 @@
 #   둘 중 하나라도 없으면 아무것도 하지 않고 넘어간다.
 name: blog-html
 
+# 12/16 지훈 님: 수집함으로는 자동으로 보내지 않는다. 필요할 때만 '다시 보내기'로 수동 실행.
 on:
-  push:
-    branches: [main]
-    paths: ["blog/**/*.html"]
   workflow_dispatch:
     inputs:
       day:
