@@ -4,6 +4,9 @@
 #   매일 17·18·19시에 Claude 예약 작업이 종목 하나씩 눌러 준다.
 name: chartpost
 on:
+  # 평일 18:28(한국) 그날 통합본 자동 게시 (2026-12-21 추가, Claude 예약 대신)
+  schedule:
+    - cron: '28 9 * * 1-5'
   workflow_dispatch:
     inputs:
       dir: {description: "폴더 (예: cards/2026-11-20-samsung-set)", required: true}
@@ -31,7 +34,13 @@ jobs:
           D: ${{ inputs.dir }}
           WHAT: ${{ inputs.what }}
           MODE: ${{ inputs.mode }}
+          EVENT: ${{ github.event_name }}
         run: |
+          if [ "$EVENT" = "schedule" ]; then
+            D="cards/$(TZ=Asia/Seoul date +%F)-chartreel"; WHAT="둘 다"; MODE="지금 올리기"
+            if [ ! -f "$D/reel.mp4" ] || [ ! -f "$D/c01.jpg" ]; then echo "오늘 통합본 폴더 없음(휴장이거나 만들기 실패): $D"; exit 0; fi
+          fi
+          echo "D: $D"
           [ -z "$IG_TOKEN" ] && { echo "::error::Secrets에 IG_TOKEN 이 없어요"; exit 1; }
           pip install -q requests
           T=""; [ "$MODE" = "시험(게시 안 함)" ] && T=test
