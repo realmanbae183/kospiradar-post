@@ -66,5 +66,8 @@
  "2026-12-18-hynix": "kospi_up/up12_loopy_up",
  "2026-12-21-kospi": "kospi_up/up07_gajua_choi",
  "2026-12-21-samsung": "samsung/jy04",
- "2026-12-21-hynix": "kospi_up/up01_jangak"
+ "2026-12-21-hynix": "kospi_up/up01_jangak",
+ "2026-12-22-kospi": "kospi/dn05_pepe_chumae",
+ "2026-12-22-samsung": "samsung/jy08",
+ "2026-12-22-hynix": "kospi/dn20_mbc_news"
 }
