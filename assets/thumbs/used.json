@@ -72,5 +72,8 @@
  "2026-12-22-hynix": "kospi/dn20_mbc_news",
  "2026-12-23-kospi": "kospi_up/up09_squirrel",
  "2026-12-23-samsung": "samsung/jy03",
- "2026-12-23-hynix": "kospi/dn22_vest"
+ "2026-12-23-hynix": "kospi/dn22_vest",
+ "2026-12-24-kospi": "kospi_up/up05_gajua_grandma",
+ "2026-12-24-samsung": "samsung/jy01",
+ "2026-12-24-hynix": "kospi_up/up02_gajua_cry"
 }
