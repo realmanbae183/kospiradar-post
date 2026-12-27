@@ -2,6 +2,7 @@
 tg_send.py — 텔레그램으로 '사진 → 제목 → 본문' 순서로 보낸다 (키움·블로그에 붙여넣기 쉽게 제목과 본문을 따로).
 
   python3 tools/tg_send.py post <채팅> <글.md> [사진]       글 하나 (첫 줄 = 제목, 나머지 = 본문)
+                                                     사진을 여러 장 적으면 앨범 한 묶음으로 보낸다
   python3 tools/tg_send.py seq  <채팅> <name.seq.json> <기준 폴더>   블로그 순서 파일 (제목 → 글·사진 차례대로)
 
 본문은 맨 앞에 빈 줄을 두고 시작한다. 텔레그램은 맨 앞 빈 줄을 지우므로 보이지 않는 문자(U+200B)를 한 줄 붙인다.
@@ -52,12 +53,26 @@ def photo(chat: str, path: str) -> None:
         call("sendPhoto", chat, files={"photo": fp})
 
 
-def post(chat: str, md: str, img: str | None = None) -> None:
+def album(chat: str, paths: list[str]) -> None:
+    """사진 2~10장을 한 묶음으로. 순서 그대로."""
+    fs = {f"p{i}": open(p, "rb") for i, p in enumerate(paths)}
+    try:
+        call("sendMediaGroup", chat, files=fs,
+             media=json.dumps([{"type": "photo", "media": f"attach://{k}"} for k in fs]))
+    finally:
+        for f in fs.values():
+            f.close()
+
+
+def post(chat: str, md: str, *imgs: str) -> None:
     raw = open(md, encoding="utf-8").read()
     title, _, rest = raw.partition("\n")
     rest = rest.strip("\n")
-    if img and os.path.exists(img):
-        photo(chat, img)
+    imgs = [p for p in imgs if p and os.path.exists(p)]
+    if len(imgs) > 1:
+        album(chat, imgs[:10])
+    elif imgs:
+        photo(chat, imgs[0])
     if title.strip():
         text(chat, title.strip())
     if rest:
@@ -77,7 +92,7 @@ def seq(chat: str, path: str, base: str) -> None:
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "post":
-        post(a[1], a[2], a[3] if len(a) > 3 else None)
+        post(a[1], a[2], *a[3:])
     elif a and a[0] == "seq":
         seq(a[1], a[2], a[3])
     else:

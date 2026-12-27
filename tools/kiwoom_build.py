@@ -15,6 +15,9 @@ Claude 는 사람 말투가 필요한 칸(slots.json)만 쓰고, 숫자 목록·
 키움 텔레그램 순서 (파일 이름 순서 = 보내는 순서):
   11a-kospi-review(점검) → 11b-kospi(내일 예상) → 11c-kospi-key(기억할 숫자) → 12a … → 15c-semco-key
   → 61~63-sig(과매도) → 70-guru → 801~-note(수집함 원문 글)
+12/27 지훈 님: 키움에 사진을 여러 장 올릴 수 있게 돼서 종목마다 글 하나로 합친다 → 11-kospi.md … 15-semco.md
+  (제목은 내일 예상, 본문은 점검 → 오늘 분석 → 시나리오 → 중요한 숫자 → 인사, 사진은 a·b·c 세 장).
+  합친 글이 있으면 발송 작업은 합친 글만 보내고, a·b·c 의 .md 는 차트 통합본 재료로만 남긴다.
 각 .md 는 첫 줄 = 제목, 나머지 = 본문. 발송 작업(kiwoom.yml)이 사진 → 제목 → 본문 세 번에 나눠 보낸다.
 """
 from __future__ import annotations
@@ -521,6 +524,23 @@ def check_nums(text: str, allowed: set, where: str, probs: list) -> None:
 
 
 # ───────── build ─────────
+KIWOOM_MAX = 1500      # 키움 커뮤니티 본문 글자 수 제한
+
+
+def one_post(sl: dict, scenario: list[str]) -> str:
+    """점검 + 오늘 분석 + 시나리오 + 중요한 숫자 + 인사 + 맺음을 글 하나로 (12/27 지훈 님)."""
+    sc = []
+    for ln in scenario:
+        if ln in ("횡보 시나리오", "하락 시나리오"):
+            sc.append("")
+        sc.append(ln)
+    ky = sl.get("key") or {}
+    key = "\n\n".join(x.strip() for x in (ky.get("title") or "", ky.get("body") or "") if x.strip())
+    parts = [sl.get("review_open") or "", sl.get("fc_today") or "", "\n".join(sc) + "\n", key + "\n" if key else "",
+             sl.get("fc_greet") or "", "\n".join(END_FORMAL)]
+    return "\n" + "\n\n".join(x.strip("\n") + ("\n" if x.endswith("\n") else "") for x in parts if x.strip()) + "\n"
+
+
 def body(*parts: str) -> str:
     """본문은 항상 빈 줄 하나로 시작 (보낼 때 맨 앞 빈 줄이 지워지지 않게 발송 작업이 보이지 않는 문자를 붙인다)."""
     return "\n" + "\n\n".join(p.strip("\n") for p in parts if p and p.strip()) + "\n"
@@ -625,6 +645,14 @@ def cmd_build(work: str, slots_path: str, kp: str, what: str = "all") -> None:
                 blog2.append(("key", s, txt, os.path.join(kdir, name + ".png")))
             else:
                 probs.append(f"{s['name']} 기억할 숫자 칸(key.title·key.body)이 비어 있음")
+            # 합친 글: 실제로 보내는 것은 이것 하나 (사진은 같은 번호 a·b·c)
+            if sl.get("fc_greet"):
+                txt = one_post({**sl, "review_open": sl.get("review_open") if rv else "", "key": ky}, s["scenario"])
+                if len(txt.strip()) > KIWOOM_MAX:
+                    probs.append(f"{s['name']} 합친 글이 {len(txt.strip())}자 → {KIWOOM_MAX}자 아래로 줄이기")
+                name = f"1{n}-{s['key']}"
+                write_md(os.path.join(kdir, name + ".md"), f"{s['next']} {s['name']} 내일 예상", txt)
+                made.append(name)
         # 과매도
         for s in F["sigs"]:
             if s.get("mismatch"):
