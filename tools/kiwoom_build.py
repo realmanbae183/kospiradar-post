@@ -536,9 +536,10 @@ def one_post(sl: dict, scenario: list[str]) -> str:
         sc.append(ln)
     ky = sl.get("key") or {}
     key = "\n\n".join(x.strip() for x in (ky.get("title") or "", ky.get("body") or "") if x.strip())
-    parts = [sl.get("review_open") or "", sl.get("fc_today") or "", "\n".join(sc) + "\n", key + "\n" if key else "",
-             sl.get("fc_greet") or "", "\n".join(END_FORMAL)]
-    return "\n" + "\n\n".join(x.strip("\n") + ("\n" if x.endswith("\n") else "") for x in parts if x.strip()) + "\n"
+    # 12/27 지훈 님: 세 덩어리(리뷰·오늘 분석 / 내일 예상 / 중요한 숫자·인사)로 나누고 사이에 - 50개 줄
+    parts = [[sl.get("review_open"), sl.get("fc_today")], ["\n".join(sc)], [key, sl.get("fc_greet"), "\n".join(END_FORMAL)]]
+    secs = ["\n\n".join(x.strip("\n") for x in p if x and x.strip()) for p in parts]
+    return "\n" + f"\n\n{LINE}\n\n".join(x for x in secs if x) + "\n"
 
 
 def body(*parts: str) -> str:
