@@ -1,0 +1,48 @@
+# 섹터 1등 카드뉴스 보관함 (명언 릴스와 같은 방식, 한 번에 1개)
+#   sector/queue/001-회사/ 안에 c01~c06.jpg 와 caption.txt 를 넣어 두면
+#   누를 때마다 이름순으로 맨 앞의 것 1개를 인스타 카드뉴스로 올리고 sector/done/ 으로 옮긴다.
+#   시험은 보관함 전체를 게시 직전까지만 확인한다(게시 안 함). 자동 예약은 여기 없고 Claude 예약 작업이 누른다.
+name: sector
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [시험(게시 안 함), 지금 올리기]
+        default: 시험(게시 안 함)
+permissions:
+  contents: write
+concurrency:
+  group: send
+  cancel-in-progress: false
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: 올리기
+        env:
+          IG_TOKEN: ${{ secrets.IG_TOKEN }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          [ -z "$IG_TOKEN" ] && { echo "::error::Secrets에 IG_TOKEN 이 없어요"; exit 1; }
+          shopt -s nullglob; Q=(sector/queue/*/)
+          echo "보관함: ${#Q[@]}개"
+          [ ${#Q[@]} -eq 0 ] && { echo "보관함 비어 있음"; exit 0; }
+          for d in "${Q[@]}"; do
+            [ "$(ls "$d"c0[1-6].jpg | wc -l)" = 6 ] && [ -s "${d}caption.txt" ] || { echo "::error::$d 사진 6장 또는 캡션이 없어요"; exit 1; }
+          done
+          pip install -q requests
+          if [ "$MODE" != "지금 올리기" ]; then
+            for d in "${Q[@]}"; do echo "시험: $d"; python tools/carousel.py "${d%/}" "${d}caption.txt" test; done
+            exit 0
+          fi
+          D="${Q[0]%/}"; echo "올릴 것: $D"
+          python tools/carousel.py "$D" "$D/caption.txt"
+          mkdir -p sector/done
+          git config user.name "kospiradar-bot"; git config user.email "actions@users.noreply.github.com"
+          git mv "$D" sector/done/
+          git commit -qm "sector: 올림 $(basename "$D")"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && exit 0; sleep 5; done
+          echo "::error::올리긴 했는데 보관함 정리를 못 했어요 ($D)"; exit 1
